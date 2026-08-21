@@ -20,7 +20,7 @@
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use hidpp::{channel::HidppChannel, device::Device, protocol::v20};
-use openlogi_core::binding::{ButtonId, GestureDirection, SwipeAccumulator};
+use openlogi_core::binding::{ButtonId, GestureDirection, GestureSensitivity, SwipeAccumulator};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::sync::{mpsc, oneshot};
@@ -155,6 +155,11 @@ pub struct CaptureSpec {
     /// [`DIVERTABLE_STANDARD_BUTTONS`] and non-gesturing
     /// [`GESTURE_SOURCE_BUTTONS`] whose binding leaves the default.
     pub divert_buttons: Vec<(u16, ButtonId)>,
+    /// How far a held gesture source must travel before its swipe commits —
+    /// the raw-XY accumulator's travel curve. Part of the spec so a config
+    /// change restarts the session (the watcher diffs specs) with the new
+    /// threshold.
+    pub gesture_sensitivity: GestureSensitivity,
 }
 
 /// Capture the controls selected by `spec` on `route` until `shutdown`
@@ -190,7 +195,12 @@ pub async fn run_capture_session(
         *slot = Some(SharedChannel::new(Arc::clone(&chan), route.clone()));
     }
 
-    let accum = Arc::new(Mutex::new(CaptureAccum::default()));
+    // The swipe accumulator commits on the spec's travel curve, so the
+    // session's whole swipe feel comes from the config the watcher passed in.
+    let accum = Arc::new(Mutex::new(CaptureAccum {
+        swipe: SwipeAccumulator::with_sensitivity(spec.gesture_sensitivity),
+        ..CaptureAccum::default()
+    }));
     let reprog_index = armed.reprog.as_ref().map(|(_, idx)| *idx);
     let gesture_cids = armed.gesture_cids.clone();
     let thumb_index = armed.thumb.as_ref().map(|(_, idx)| *idx);
@@ -325,6 +335,9 @@ pub async fn run_capture_session_with_stop_reason(
             .into_iter()
             .collect(),
         divert_buttons: Vec::new(),
+        // The bool-era API carries no sensitivity; the default reproduces the
+        // stock threshold.
+        gesture_sensitivity: GestureSensitivity::DEFAULT,
     };
     run_capture_session(route, spec, sink, rx, channel_slot).await
 }

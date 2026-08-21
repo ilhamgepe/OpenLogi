@@ -98,6 +98,7 @@ fn spec_for(plan: &DeviceCapturePlan) -> CaptureSpec {
             .map(|(cid, _)| cid)
             .collect(),
         divert_buttons: plan.divert_buttons.clone(),
+        gesture_sensitivity: plan.gesture_sensitivity,
     }
 }
 

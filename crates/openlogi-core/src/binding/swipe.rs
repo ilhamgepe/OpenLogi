@@ -5,6 +5,9 @@
 
 use std::time::Instant;
 
+use az::SaturatingAs;
+use nutype::nutype;
+
 use super::GestureDirection;
 
 /// Minimum dominant-axis travel (raw-XY units) before a held gesture commits to
@@ -13,6 +16,106 @@ pub const GESTURE_SWIPE_THRESHOLD: i32 = 50;
 /// Maximum cross-axis travel allowed at the threshold, so only a reasonably
 /// straight swipe commits. Grows with the dominant axis (`max(deadzone, 35%)`).
 pub const GESTURE_SWIPE_DEADZONE: i32 = 40;
+
+/// Gesture swipe responsiveness on OpenLogi's `1..=100` scale: how far a held
+/// gesture button must travel (raw-XY units) before the swipe commits to a
+/// direction. [`GestureSensitivity::DEFAULT`] (50) reproduces the stock
+/// [`GESTURE_SWIPE_THRESHOLD`] travel at 1×; raising the value shortens the
+/// required swipe (a direction commits sooner), lowering it lengthens it.
+#[nutype(
+    const_fn,
+    validate(greater_or_equal = 1, less_or_equal = 100),
+    derive(
+        Debug,
+        Clone,
+        Copy,
+        PartialEq,
+        Eq,
+        PartialOrd,
+        Ord,
+        TryFrom,
+        Into,
+        Display,
+        Serialize,
+        Deserialize
+    )
+)]
+pub struct GestureSensitivity(u8);
+
+impl GestureSensitivity {
+    /// Lowest selectable sensitivity — the longest possible swipe.
+    pub const MIN: Self = match Self::try_new(1) {
+        Ok(value) => value,
+        Err(_) => panic!("valid minimum gesture sensitivity"),
+    };
+    /// Highest selectable sensitivity — the shortest possible swipe.
+    pub const MAX: Self = match Self::try_new(100) {
+        Ok(value) => value,
+        Err(_) => panic!("valid maximum gesture sensitivity"),
+    };
+    /// Out-of-the-box sensitivity. At this value a swipe needs exactly
+    /// [`GESTURE_SWIPE_THRESHOLD`] raw-XY units of travel, unchanged from the
+    /// pre-configurable behavior.
+    pub const DEFAULT: Self = match Self::try_new(50) {
+        Ok(value) => value,
+        Err(_) => panic!("valid default gesture sensitivity"),
+    };
+
+    /// Round and clamp a floating-point slider value into the valid range.
+    #[must_use]
+    pub fn from_rounded(value: f32) -> Self {
+        let value = if value.is_nan() {
+            f32::from(Self::MIN)
+        } else {
+            value
+        };
+        let raw = value
+            .clamp(f32::from(Self::MIN), f32::from(Self::MAX))
+            .round()
+            .saturating_as::<u8>();
+        let Ok(value) = Self::try_new(raw) else {
+            unreachable!("clamped gesture sensitivity is always valid");
+        };
+        value
+    }
+
+    /// Dominant-axis travel (raw-XY units) a held gesture needs before it
+    /// commits. Mirrors the thumb-wheel action-threshold curve: 50 at the
+    /// default, 99 at [`Self::MIN`], and a floor of 1 at [`Self::MAX`].
+    #[must_use]
+    pub fn swipe_threshold(self) -> i32 {
+        (2 * i32::from(Self::DEFAULT) - i32::from(self)).max(1)
+    }
+
+    /// The cross-axis band floor for this sensitivity, scaled with the
+    /// threshold so the swipe's straightness requirement keeps its stock
+    /// [`GESTURE_SWIPE_DEADZONE`]-to-threshold ratio as travel shrinks or
+    /// grows — otherwise a tiny threshold plus the stock deadzone would accept
+    /// near-diagonal nudges as clean swipes.
+    #[must_use]
+    pub fn swipe_deadzone(self) -> i32 {
+        (self.swipe_threshold() * GESTURE_SWIPE_DEADZONE / GESTURE_SWIPE_THRESHOLD).max(1)
+    }
+}
+
+impl Default for GestureSensitivity {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+impl From<GestureSensitivity> for f32 {
+    fn from(sensitivity: GestureSensitivity) -> Self {
+        Self::from(sensitivity.into_inner())
+    }
+}
+
+impl From<GestureSensitivity> for i32 {
+    fn from(sensitivity: GestureSensitivity) -> Self {
+        Self::from(sensitivity.into_inner())
+    }
+}
+
 /// Minimum time a gesture button must be held before its travel can commit to a
 /// swipe. Distinguishes a deliberate hold-and-swipe from a quick click whose
 /// cursor happened to be moving. Shared by both gesture paths (the HID++ thumb
@@ -33,6 +136,19 @@ pub const GESTURE_HOLD_FOR_SWIPE: std::time::Duration = std::time::Duration::fro
 /// down), so an upward swipe (negative `dy`) maps to [`GestureDirection::Up`].
 #[must_use]
 pub fn detect_swipe(dx: i32, dy: i32) -> Option<GestureDirection> {
+    detect_swipe_with(dx, dy, GESTURE_SWIPE_THRESHOLD, GESTURE_SWIPE_DEADZONE)
+}
+
+/// [`detect_swipe`] with an explicit threshold and deadzone, so
+/// [`SwipeAccumulator`] can honor a configured [`GestureSensitivity`] without
+/// losing the fixed-constant classifier for callers that want the stock shape.
+#[must_use]
+pub fn detect_swipe_with(
+    dx: i32,
+    dy: i32,
+    threshold: i32,
+    deadzone: i32,
+) -> Option<GestureDirection> {
     // Saturating throughout: a [`SwipeAccumulator`] hold that never commits (a
     // sustained diagonal) keeps summing travel, so `dx`/`dy` can reach the i32
     // bounds. `i32::MIN.abs()` would panic and a plain `dominant * 35` would
@@ -40,10 +156,10 @@ pub fn detect_swipe(dx: i32, dy: i32) -> Option<GestureDirection> {
     // hazard we must never hit. The clamp is inert in the normal range.
     let (abs_x, abs_y) = (dx.saturating_abs(), dy.saturating_abs());
     let dominant = abs_x.max(abs_y);
-    if dominant < GESTURE_SWIPE_THRESHOLD {
+    if dominant < threshold {
         return None;
     }
-    let cross_limit = GESTURE_SWIPE_DEADZONE.max(dominant.saturating_mul(35) / 100);
+    let cross_limit = deadzone.max(dominant.saturating_mul(35) / 100);
     if abs_x > abs_y {
         if abs_y > cross_limit {
             return None;
@@ -79,7 +195,7 @@ pub fn detect_swipe(dx: i32, dy: i32) -> Option<GestureDirection> {
 /// that and embeds this for the shared travel logic. Keeping the logic in one
 /// place is deliberate: the two copies it replaced had already drifted apart
 /// (one resolved a swipe only on release), which mis-fired the click.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct SwipeAccumulator {
     /// When the current hold began, or `None` when not holding. Gates a
     /// deliberate swipe against a quick click whose cursor happened to move.
@@ -91,9 +207,35 @@ pub struct SwipeAccumulator {
     /// Set once a direction has committed this hold, so it fires exactly once
     /// and the release isn't then also read as a click.
     fired: bool,
+    /// Dominant-axis travel that commits a direction — the configured
+    /// [`GestureSensitivity::swipe_threshold`], or the stock
+    /// [`GESTURE_SWIPE_THRESHOLD`] by default.
+    threshold: i32,
+    /// Cross-axis band floor, scaled with `threshold` (see
+    /// [`GestureSensitivity::swipe_deadzone`]).
+    deadzone: i32,
 }
 
 impl SwipeAccumulator {
+    /// An accumulator honoring `sensitivity`'s travel curve; the default
+    /// ([`SwipeAccumulator::default`]) keeps the stock constants.
+    #[must_use]
+    pub fn with_sensitivity(sensitivity: GestureSensitivity) -> Self {
+        Self {
+            threshold: sensitivity.swipe_threshold(),
+            deadzone: sensitivity.swipe_deadzone(),
+            ..Self::default()
+        }
+    }
+
+    /// Re-target an existing accumulator to `sensitivity`'s travel curve. Used
+    /// when a hold begins so an OS-hook gesture pick up the current config even
+    /// though the accumulator was built when its thread first touched it.
+    pub fn reconfigure(&mut self, sensitivity: GestureSensitivity) {
+        self.threshold = sensitivity.swipe_threshold();
+        self.deadzone = sensitivity.swipe_deadzone();
+    }
+
     /// Begin a fresh hold, resetting the travel accumulator and commit state.
     pub fn begin(&mut self) {
         self.held_since = Some(Instant::now());
@@ -122,7 +264,9 @@ impl SwipeAccumulator {
         let held_long_enough = self
             .held_since
             .is_some_and(|t| t.elapsed() >= GESTURE_HOLD_FOR_SWIPE);
-        if held_long_enough && let Some(dir) = detect_swipe(self.dx, self.dy) {
+        if held_long_enough
+            && let Some(dir) = detect_swipe_with(self.dx, self.dy, self.threshold, self.deadzone)
+        {
             self.fired = true;
             return Some(dir);
         }
@@ -147,6 +291,19 @@ impl SwipeAccumulator {
     pub fn backdate_hold_for_test(&mut self) {
         if self.held_since.is_some() {
             self.held_since = Instant::now().checked_sub(GESTURE_HOLD_FOR_SWIPE * 2);
+        }
+    }
+}
+
+impl Default for SwipeAccumulator {
+    fn default() -> Self {
+        Self {
+            held_since: None,
+            dx: 0,
+            dy: 0,
+            fired: false,
+            threshold: GESTURE_SWIPE_THRESHOLD,
+            deadzone: GESTURE_SWIPE_DEADZONE,
         }
     }
 }
@@ -341,5 +498,88 @@ mod tests {
         acc.begin();
         assert!(acc.end(), "the held release is a click");
         assert!(!acc.end(), "the redundant second release is not a click");
+    }
+
+    // ── GestureSensitivity ────────────────────────────────────────────────────
+
+    #[test]
+    fn default_sensitivity_reproduces_the_stock_threshold() {
+        assert_eq!(
+            GestureSensitivity::DEFAULT.swipe_threshold(),
+            GESTURE_SWIPE_THRESHOLD
+        );
+        assert_eq!(
+            GestureSensitivity::DEFAULT.swipe_deadzone(),
+            GESTURE_SWIPE_DEADZONE
+        );
+    }
+
+    #[test]
+    fn higher_sensitivity_shortens_the_swipe() {
+        assert!(
+            GestureSensitivity::MAX.swipe_threshold()
+                < GestureSensitivity::DEFAULT.swipe_threshold(),
+            "maximum sensitivity must need less travel than the default"
+        );
+        assert!(
+            GestureSensitivity::MIN.swipe_threshold()
+                > GestureSensitivity::DEFAULT.swipe_threshold(),
+            "minimum sensitivity must need more travel than the default"
+        );
+        assert_eq!(GestureSensitivity::MAX.swipe_threshold(), 1);
+        assert_eq!(
+            GestureSensitivity::MIN.swipe_threshold(),
+            2 * GESTURE_SWIPE_THRESHOLD - 1
+        );
+        // The deadzone scales with the threshold, keeping the stock ratio.
+        assert_eq!(
+            GestureSensitivity::DEFAULT.swipe_deadzone(),
+            GESTURE_SWIPE_DEADZONE
+        );
+        assert_eq!(GestureSensitivity::MAX.swipe_deadzone(), 1);
+    }
+
+    #[test]
+    fn sensitivity_clamps_and_rounds_like_the_thumbwheel() {
+        assert_eq!(
+            GestureSensitivity::from_rounded(150.0),
+            GestureSensitivity::MAX
+        );
+        assert_eq!(
+            GestureSensitivity::from_rounded(0.0),
+            GestureSensitivity::MIN
+        );
+        assert_eq!(
+            GestureSensitivity::from_rounded(50.4),
+            GestureSensitivity::DEFAULT
+        );
+        assert_eq!(
+            GestureSensitivity::from_rounded(f32::NAN),
+            GestureSensitivity::MIN
+        );
+    }
+
+    #[test]
+    fn accumulator_with_sensitivity_commits_at_the_configured_travel() {
+        let mut acc = SwipeAccumulator::with_sensitivity(GestureSensitivity::MAX);
+        acc.begin();
+        acc.backdate_hold_for_test();
+        // One raw-XY unit of rightward travel commits at maximum sensitivity.
+        assert_eq!(acc.accumulate(1, 0), Some(GestureDirection::Right));
+    }
+
+    #[test]
+    fn accumulator_reconfigure_retargets_the_travel_curve() {
+        let mut acc = SwipeAccumulator::default();
+        acc.begin();
+        acc.backdate_hold_for_test();
+        // Stock travel is still too short at default sensitivity.
+        assert_eq!(acc.accumulate(GESTURE_SWIPE_THRESHOLD - 1, 0), None);
+        // Re-target the *next* hold to maximum sensitivity: begin() resets
+        // travel, and one unit now commits.
+        acc.reconfigure(GestureSensitivity::MAX);
+        acc.begin();
+        acc.backdate_hold_for_test();
+        assert_eq!(acc.accumulate(1, 0), Some(GestureDirection::Right));
     }
 }

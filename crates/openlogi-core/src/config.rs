@@ -29,6 +29,9 @@ pub use settings::{
     SMARTSHIFT_AUTO_DISENGAGE_DEFAULT, SMARTSHIFT_MIN_AUTO_DISENGAGE, ScrollResolution, SmartShift,
     ThumbwheelSensitivity, WheelMode,
 };
+// `GestureSensitivity` is defined next to the swipe machinery it tunes; the
+// config module re-exports it so settings read `config::GestureSensitivity`.
+pub use crate::binding::GestureSensitivity;
 
 use crate::binding::{
     Action, ActionRingConfig, ActionRingIcon, ActionRingSlot, Binding, ButtonId, GestureDirection,
@@ -778,6 +781,28 @@ impl Config {
             .entry(device_key.to_string())
             .or_default()
             .thumbwheel_sensitivity = sensitivity;
+    }
+
+    /// The effective gesture-swipe sensitivity for `device_key`: the device's
+    /// override when set, else the app-wide default.
+    #[must_use]
+    pub fn gesture_sensitivity(&self, device_key: &str) -> GestureSensitivity {
+        self.devices
+            .get(device_key)
+            .and_then(|d| d.gesture_sensitivity)
+            .unwrap_or(self.app_settings.gesture_sensitivity)
+    }
+
+    /// Set (or clear, with `None`) `device_key`'s gesture-sensitivity override.
+    pub fn set_device_gesture_sensitivity(
+        &mut self,
+        device_key: &str,
+        sensitivity: Option<GestureSensitivity>,
+    ) {
+        self.devices
+            .entry(device_key.to_string())
+            .or_default()
+            .gesture_sensitivity = sensitivity;
     }
 }
 

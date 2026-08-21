@@ -13,7 +13,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use openlogi_core::binding::{
-    Action, ButtonId, GestureDirection, SwipeAccumulator, default_binding,
+    Action, ButtonId, GestureDirection, GestureSensitivity, SwipeAccumulator, default_binding,
 };
 use openlogi_core::config::{KeyModifiers, KeyTrigger};
 use openlogi_hid::{CaptureChannel, ChannelRegistry};
@@ -93,6 +93,10 @@ pub struct HookMaps {
     /// HID++ gesture button (0x00c3) uses the gesture watcher's separate map
     /// instead — it never reaches the OS hook.
     pub gestures: BTreeMap<ButtonId, BTreeMap<GestureDirection, Action>>,
+    /// The gesture-swipe sensitivity this device's hold+swipe detection runs
+    /// with, published atomically with the maps so a config change takes effect
+    /// on the next hold without restarting the hook.
+    pub gesture_sensitivity: GestureSensitivity,
 }
 
 /// Shared, atomically-published [`HookMaps`], threaded between the config owner
@@ -142,13 +146,17 @@ impl HoldState {
     /// hold started (the caller lets a refused press fall through to the
     /// single-action path, where it means its plain click).
     ///
+    /// Re-targets the swipe accumulator to `sensitivity` before the hold so an
+    /// OS-hook gesture honors the current config even though the accumulator
+    /// was built when its thread first touched it.
+    ///
     /// Two presses recover a hold whose button-up was lost (nothing else ever
     /// clears it when the OS drops a release without an interrupt): a re-press
     /// of the held button itself — a button cannot be pressed while down, so
     /// this is proof the release was lost — and any press once the hold has
     /// aged past [`STALE_HOLD`], without which every other gesture button
     /// would stay refused indefinitely.
-    fn begin(&mut self, button: ButtonId) -> bool {
+    fn begin(&mut self, button: ButtonId, sensitivity: GestureSensitivity) -> bool {
         if let Some((held, since)) = self.button
             && held != button
             && since.elapsed() < STALE_HOLD
@@ -156,6 +164,7 @@ impl HoldState {
             return false;
         }
         self.button = Some((button, Instant::now()));
+        self.swipe.reconfigure(sensitivity);
         self.swipe.begin();
         true
     }
@@ -273,11 +282,19 @@ fn handle_button(
     // `try_read` only: a blocking read on the tap thread freezes every pointer
     // event while a config rebuild holds the write lock. Fail open if unavailable.
     if pressed {
-        let is_gesture = hooks.try_read().is_ok_and(|m| m.gestures.contains_key(&id));
+        // Read both the gesture role and the swipe sensitivity in one lock
+        // acquisition so a mid-hold config rebuild can't pair a stale
+        // sensitivity with a fresh gesture map.
+        let gesture = hooks
+            .try_read()
+            .ok()
+            .map(|m| (m.gestures.contains_key(&id), m.gesture_sensitivity));
         // A refused begin — a second gesture button pressed mid-hold — falls
         // through to the single-action path: the first hold wins and this press
         // still means its plain click.
-        if is_gesture && HOLD.with_borrow_mut(|h| h.begin(id)) {
+        if let Some((true, sensitivity)) = gesture
+            && HOLD.with_borrow_mut(|h| h.begin(id, sensitivity))
+        {
             return EventDisposition::Suppress;
         }
     } else {
@@ -650,7 +667,7 @@ mod tests {
     #[test]
     fn accumulate_tags_a_committed_swipe_with_the_held_button() {
         let mut hold = HoldState::default();
-        hold.begin(ButtonId::Back);
+        hold.begin(ButtonId::Back, GestureSensitivity::DEFAULT);
         hold.swipe.backdate_hold_for_test();
 
         // A clear rightward swipe commits, tagged with the held button.
@@ -673,9 +690,9 @@ mod tests {
         // release was lost (a button cannot be pressed while down): the hold
         // restarts instead of wedging on the stale state.
         let mut hold = HoldState::default();
-        assert!(hold.begin(ButtonId::Back));
+        assert!(hold.begin(ButtonId::Back, GestureSensitivity::DEFAULT));
         assert!(
-            hold.begin(ButtonId::Back),
+            hold.begin(ButtonId::Back, GestureSensitivity::DEFAULT),
             "a same-button re-press is proof of a lost release"
         );
         hold.swipe.backdate_hold_for_test();
@@ -692,10 +709,10 @@ mod tests {
         // once the hold is old enough to be presumed stale — otherwise every
         // gesture button stays wedged until the stale one is pressed again.
         let mut hold = HoldState::default();
-        assert!(hold.begin(ButtonId::Back));
+        assert!(hold.begin(ButtonId::Back, GestureSensitivity::DEFAULT));
         hold.backdate_for_test();
         assert!(
-            hold.begin(ButtonId::Forward),
+            hold.begin(ButtonId::Forward, GestureSensitivity::DEFAULT),
             "an aged hold must yield to a new press"
         );
         hold.swipe.backdate_hold_for_test();
@@ -711,10 +728,10 @@ mod tests {
         // accumulator; the second press is refused (its caller falls through to
         // the single-action path) and its release is a stray, not a click.
         let mut hold = HoldState::default();
-        assert!(hold.begin(ButtonId::Back));
+        assert!(hold.begin(ButtonId::Back, GestureSensitivity::DEFAULT));
         hold.swipe.backdate_hold_for_test();
         assert!(
-            !hold.begin(ButtonId::Forward),
+            !hold.begin(ButtonId::Forward, GestureSensitivity::DEFAULT),
             "a second press must not hijack the active hold"
         );
 
@@ -732,7 +749,7 @@ mod tests {
     #[test]
     fn end_matches_the_held_button() {
         let mut hold = HoldState::default();
-        hold.begin(ButtonId::Back);
+        hold.begin(ButtonId::Back, GestureSensitivity::DEFAULT);
         // A stray release of a button we weren't holding is ignored...
         assert_eq!(hold.end(ButtonId::Forward), None);
         // ...and ending the held button with no swipe is a plain click.
@@ -796,6 +813,7 @@ mod tests {
                 (ButtonId::ThumbwheelScrollDown, Action::PrevTab),
             ]),
             gestures: BTreeMap::new(),
+            gesture_sensitivity: GestureSensitivity::DEFAULT,
         };
         assert_eq!(
             rebound_thumbwheel_action(&maps, 1.0),
@@ -822,6 +840,7 @@ mod tests {
                 ),
             ]),
             gestures: BTreeMap::new(),
+            gesture_sensitivity: GestureSensitivity::DEFAULT,
         };
         assert_eq!(rebound_thumbwheel_action(&maps, 1.0), None);
         assert_eq!(rebound_thumbwheel_action(&maps, -1.0), None);

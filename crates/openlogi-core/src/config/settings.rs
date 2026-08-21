@@ -8,7 +8,7 @@ use az::SaturatingAs;
 use nutype::nutype;
 use serde::{Deserialize, Serialize};
 
-use crate::binding::ButtonId;
+use crate::binding::{ButtonId, GestureSensitivity};
 use crate::color::Rgb;
 use crate::hid::{SmartShiftAutoDisengage, SmartShiftThreshold, TunableTorque};
 
@@ -135,6 +135,13 @@ pub struct AppSettings {
     /// this leaves the default.
     #[serde(default)]
     pub thumbwheel_sensitivity: ThumbwheelSensitivity,
+    /// Gesture-button swipe responsiveness: how far a held gesture button must
+    /// travel before a swipe commits.
+    /// [`GestureSensitivity::DEFAULT`] reproduces the stock threshold (50
+    /// raw-XY units); raising it commits swipes sooner (shorter travel),
+    /// lowering it needs more travel.
+    #[serde(default)]
+    pub gesture_sensitivity: GestureSensitivity,
     /// Light/dark appearance preference. Defaults to following the OS.
     #[serde(default)]
     pub appearance: Appearance,
@@ -263,6 +270,7 @@ impl Default for AppSettings {
             asset_source: AssetSourcePreference::Automatic,
             language: None,
             thumbwheel_sensitivity: ThumbwheelSensitivity::DEFAULT,
+            gesture_sensitivity: GestureSensitivity::DEFAULT,
             appearance: Appearance::System,
             theme_light: None,
             theme_dark: None,

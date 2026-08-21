@@ -12,12 +12,14 @@ auto_download_assets = true
 asset_source = "automatic"
 language = "en"
 thumbwheel_sensitivity = 14
+gesture_sensitivity = 65
 appearance = "system"
 
 [devices."receiver:aabbccdd:slot:1"]
 dpi = 1600
 dpi_presets = [800, 1600, 3200]
 thumbwheel_sensitivity = 20
+gesture_sensitivity = 65
 invert_scroll = false
 scroll_resolution = "high"
 

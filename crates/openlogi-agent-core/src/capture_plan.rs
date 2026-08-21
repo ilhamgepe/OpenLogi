@@ -11,7 +11,9 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};
 
-use openlogi_core::binding::{Action, ButtonId, GestureDirection, default_binding};
+use openlogi_core::binding::{
+    Action, ButtonId, GestureDirection, GestureSensitivity, default_binding,
+};
 use openlogi_core::bindings::{bindings_for, hidpp_gesture_maps_for, oshook_gestures_for};
 use openlogi_core::config::{Config, ThumbwheelSensitivity};
 use openlogi_hid::DeviceRoute;
@@ -42,6 +44,10 @@ pub struct DeviceCapturePlan {
     /// This device's effective thumb-wheel sensitivity (device override or the
     /// app-wide default).
     pub thumbwheel_sensitivity: ThumbwheelSensitivity,
+    /// This device's effective gesture-swipe sensitivity (device override or
+    /// the app-wide default); the session's raw-XY accumulator commits swipes
+    /// on its travel curve.
+    pub gesture_sensitivity: GestureSensitivity,
     /// Capture re-arm generation from the orchestrator. Bumps on reconnect /
     /// system wake so sessions restart even when route and divert set match.
     pub rearm_generation: u64,
@@ -111,6 +117,7 @@ pub fn plan_for_device(
         divert_buttons,
         thumbwheel_bindings_nondefault,
         thumbwheel_sensitivity: config.thumbwheel_sensitivity(config_key),
+        gesture_sensitivity: config.gesture_sensitivity(config_key),
         rearm_generation,
     }
 }

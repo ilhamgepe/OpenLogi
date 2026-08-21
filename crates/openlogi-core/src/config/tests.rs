@@ -1034,12 +1034,47 @@ fn persisted_numeric_contracts_reject_unsafe_values() {
         "schema_version = 4\n[app_settings]\nthumbwheel_sensitivity = 0\n",
         "schema_version = 4\n[app_settings]\nthumbwheel_sensitivity = 101\n",
         "schema_version = 4\n[app_settings]\nthumbwheel_sensitivity = -2147483648\n",
+        "schema_version = 4\n[app_settings]\ngesture_sensitivity = 0\n",
+        "schema_version = 4\n[app_settings]\ngesture_sensitivity = 101\n",
         "schema_version = 4\n[devices.mouse]\nthumbwheel_sensitivity = -1\n",
+        "schema_version = 4\n[devices.mouse]\ngesture_sensitivity = 0\n",
         "schema_version = 4\n[devices.mouse]\ndpi = 65536\n",
         "schema_version = 4\n[devices.mouse]\ndpi_presets = [800, 70000]\n",
     ] {
         assert!(toml::from_str::<Config>(body).is_err(), "accepted: {body}");
     }
+}
+
+#[test]
+fn gesture_sensitivity_round_trips_and_falls_back_to_the_app_wide_value() {
+    // App-wide value parses and round-trips through a save/load.
+    let mut config: Config =
+        toml::from_str("schema_version = 4\n[app_settings]\ngesture_sensitivity = 80\n")
+            .expect("valid config");
+    assert_eq!(
+        config.gesture_sensitivity("mouse"),
+        GestureSensitivity::from_rounded(80.0)
+    );
+    assert_eq!(
+        write_and_read(&config).gesture_sensitivity("mouse"),
+        GestureSensitivity::from_rounded(80.0)
+    );
+
+    // A device override wins over the app-wide value.
+    config.set_device_gesture_sensitivity("mouse", Some(GestureSensitivity::MAX));
+    assert_eq!(config.gesture_sensitivity("mouse"), GestureSensitivity::MAX);
+    // Clearing the override falls back to the app-wide value again.
+    config.set_device_gesture_sensitivity("mouse", None);
+    assert_eq!(
+        config.gesture_sensitivity("mouse"),
+        GestureSensitivity::from_rounded(80.0)
+    );
+
+    // Unknown devices fall back to the app-wide default (50 = stock threshold).
+    assert_eq!(
+        Config::default().gesture_sensitivity("absent"),
+        GestureSensitivity::DEFAULT
+    );
 }
 
 #[test]

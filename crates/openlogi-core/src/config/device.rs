@@ -10,7 +10,9 @@ use super::settings::{
     CameraControls, GestureOwner, LightSettings, Lighting, ScrollResolution, SmartShift,
     ThumbwheelSensitivity, deserialize_gesture_owner,
 };
-use crate::binding::{Action, ActionRingConfig, Binding, ButtonId, GestureDirection};
+use crate::binding::{
+    Action, ActionRingConfig, Binding, ButtonId, GestureDirection, GestureSensitivity,
+};
 use crate::device::{Capabilities, DeviceKind, DeviceModelInfo, LightCapabilities};
 use crate::hid::Dpi;
 
@@ -173,6 +175,11 @@ pub struct DeviceConfig {
     /// [`AppSettings::thumbwheel_sensitivity`](crate::config::AppSettings::thumbwheel_sensitivity).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thumbwheel_sensitivity: Option<ThumbwheelSensitivity>,
+    /// Per-device gesture-swipe sensitivity override. `None` falls back to the
+    /// app-wide
+    /// [`AppSettings::gesture_sensitivity`](crate::config::AppSettings::gesture_sensitivity).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gesture_sensitivity: Option<GestureSensitivity>,
     /// Invert this device's scroll-wheel direction relative to the OS setting
     /// (issue #126): on, a wheel tick scrolls the opposite way, so a user who
     /// keeps macOS "natural scrolling" for the trackpad can have a traditional
@@ -220,6 +227,7 @@ impl Default for DeviceConfig {
             camera_profiles: BTreeMap::new(),
             camera_profile: None,
             thumbwheel_sensitivity: None,
+            gesture_sensitivity: None,
             invert_scroll: false,
             scroll_resolution: None,
             host_switch_targets: Vec::new(),
@@ -334,6 +342,8 @@ struct RawDeviceConfig {
     #[serde(default)]
     thumbwheel_sensitivity: Option<ThumbwheelSensitivity>,
     #[serde(default)]
+    gesture_sensitivity: Option<GestureSensitivity>,
+    #[serde(default)]
     invert_scroll: bool,
     #[serde(default)]
     scroll_resolution: Option<ScrollResolution>,
@@ -393,6 +403,7 @@ impl From<RawDeviceConfig> for DeviceConfig {
             camera_profiles: raw.camera_profiles,
             camera_profile: raw.camera_profile,
             thumbwheel_sensitivity: raw.thumbwheel_sensitivity,
+            gesture_sensitivity: raw.gesture_sensitivity,
             invert_scroll: raw.invert_scroll,
             scroll_resolution: raw.scroll_resolution,
             host_switch_targets: raw.host_switch_targets,

@@ -245,6 +245,10 @@ impl Orchestrator {
         HookMaps {
             bindings: bindings_for(&self.config, key, app),
             gestures: oshook_gestures_for(&self.config, key, app),
+            // Per-device override when one exists, else the app-wide default.
+            gesture_sensitivity: key.map_or(self.config.app_settings.gesture_sensitivity, |key| {
+                self.config.gesture_sensitivity(key)
+            }),
         }
     }
 

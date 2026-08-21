@@ -43,6 +43,10 @@ optional physical device key.
 - `asset_source`: `automatic`, `openlogi`, `cloudflare`, or `fastly`
 - `language`, `appearance`, optional theme names, and optional UI radius
 - `thumbwheel_sensitivity`, from `1` through `100` (`14` is 1×)
+- `gesture_sensitivity`, from `1` through `100` (`50` is the stock threshold:
+  a held gesture button must travel 50 raw-XY units before a swipe commits;
+  raise it for shorter / more responsive swipes, lower it for longer ones).
+  Editable from Settings → General, and per-device as a `[devices.*]` override.
 
 `[devices."<physical-key>"]` contains per-device state. Receiver keys look like
 `receiver:<receiver-id>:slot:<number>`; direct, raw-HID, and camera devices use
@@ -50,8 +54,8 @@ other generated keys. Do not substitute a model id such as `2b042`.
 
 Common device fields are:
 
-- `enabled`, `dpi`, `dpi_presets`, thumb-wheel sensitivity, scroll inversion,
-  and scroll resolution
+- `enabled`, `dpi`, `dpi_presets`, thumb-wheel sensitivity, gesture
+  sensitivity, scroll inversion, and scroll resolution
 - `bindings`: a button maps either to one action or to a gesture-direction map
 - `per_app_bindings`: sparse action overlays keyed by macOS bundle id, Linux
   application id, exact lower-cased Windows executable path, or
