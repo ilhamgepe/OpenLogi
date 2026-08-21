@@ -274,6 +274,8 @@ _version: 1
 "Do Nothing": "Älä tee mitään"
 "Thumb Wheel Sensitivity": "Peukalorullan herkkyys"
 "Scales the thumb wheel's horizontal scroll speed and how readily custom wheel actions trigger.": "Säätää peukalorullan vaakavieritysnopeutta ja sitä, kuinka herkästi mukautetut rullatoiminnot laukeavat."
+"Gesture Sensitivity": "Eleiden herkkyys"
+"How far a held gesture button must travel before a swipe triggers. Higher commits swipes sooner; lower needs more travel.": "Kuinka pitkälle painettua elepainiketta on siirrettävä ennen kuin pyyhkäisy laukeaa. Suurempi laukaisee aiemmin; pienempi vaatii enemmän liikettä."
 "Device offline — reconnect to read DPI range": "Device offline — reconnect to read DPI range"
 "Loading device DPI range…": "Loading device DPI range…"
 "DPI read failed: %{message}": "DPI read failed: %{message}"

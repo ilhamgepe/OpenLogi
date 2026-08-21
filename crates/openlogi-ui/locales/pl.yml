@@ -274,6 +274,8 @@ _version: 1
 "Do Nothing": "Nic nie rób"
 "Thumb Wheel Sensitivity": "Czułość rolki kciukowej"
 "Scales the thumb wheel's horizontal scroll speed and how readily custom wheel actions trigger.": "Skaluje prędkość poziomego przewijania rolki kciukowej oraz łatwość wyzwalania niestandardowych działań rolki."
+"Gesture Sensitivity": "Czułość gestów"
+"How far a held gesture button must travel before a swipe triggers. Higher commits swipes sooner; lower needs more travel.": "Jak daleko należy przesunąć przytrzymany przycisk gestu, zanim zostanie wyzwolony przesuw. Wyższa wartość wyzwala wcześniej; niższa wymaga większego ruchu."
 "Device offline — reconnect to read DPI range": "Urządzenie offline — połącz ponownie, aby odczytać zakres DPI"
 "Loading device DPI range…": "Wczytywanie zakresu DPI urządzenia…"
 "DPI read failed: %{message}": "Odczyt DPI nie powiódł się: %{message}"

@@ -2,7 +2,8 @@
 
 use openlogi_core::binding::{Action, Binding, ButtonId};
 use openlogi_core::config::{
-    Config, DeviceIdentity, LightSettings, Lighting, ScrollResolution, ThumbwheelSensitivity,
+    Config, DeviceIdentity, GestureSensitivity, LightSettings, Lighting, ScrollResolution,
+    ThumbwheelSensitivity,
 };
 use openlogi_core::device::{
     Capabilities, DeviceInventory, DeviceKind, DeviceModelInfo, DeviceTransports,
@@ -44,6 +45,37 @@ fn read_only_config_rolls_back_mutations_and_does_not_reload_agent() {
     );
     assert_eq!(state.config_issue(), Some("invalid config"));
     assert!(receiver.try_recv().is_err());
+}
+
+#[test]
+fn gesture_sensitivity_commits_app_wide_and_is_idempotent() {
+    let cache = AssetResolver::new();
+    let (commands, _receiver) = tokio::sync::mpsc::unbounded_channel();
+    let mut state = AppState::with_runtime(
+        Config::ephemeral(),
+        &[],
+        &[],
+        &cache,
+        &[],
+        ConfigPersistence::MemoryOnly,
+        commands,
+    );
+
+    assert_eq!(
+        state.app_settings().gesture_sensitivity,
+        GestureSensitivity::DEFAULT
+    );
+    state.set_gesture_sensitivity(GestureSensitivity::from_rounded(80.0));
+    assert_eq!(
+        state.app_settings().gesture_sensitivity,
+        GestureSensitivity::from_rounded(80.0)
+    );
+    // Committing the same value again is a no-op (no duplicate reload).
+    state.set_gesture_sensitivity(GestureSensitivity::from_rounded(80.0));
+    assert_eq!(
+        state.app_settings().gesture_sensitivity,
+        GestureSensitivity::from_rounded(80.0)
+    );
 }
 
 #[test]

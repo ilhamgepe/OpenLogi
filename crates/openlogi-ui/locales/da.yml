@@ -274,6 +274,8 @@ _version: 1
 "Do Nothing": "Gør ingenting"
 "Thumb Wheel Sensitivity": "Følsomhed for tommelfingerhjul"
 "Scales the thumb wheel's horizontal scroll speed and how readily custom wheel actions trigger.": "Skalerer tommelfingerhjulets vandrette rullehastighed og hvor let tilpassede hjulhandlinger udløses."
+"Gesture Sensitivity": "Følsomhed for bevægelser"
+"How far a held gesture button must travel before a swipe triggers. Higher commits swipes sooner; lower needs more travel.": "Hvor langt en holdt gestusknap skal bevæges, før en strygning udløses. Højere udløser tidligere; lavere kræver mere bevægelse."
 "Device offline — reconnect to read DPI range": "Device offline — reconnect to read DPI range"
 "Loading device DPI range…": "Loading device DPI range…"
 "DPI read failed: %{message}": "DPI read failed: %{message}"

@@ -1,13 +1,16 @@
 //! General settings page.
 
 use super::{
-    AnyElement, App, AppState, BorrowAppContext, Entity, FluentBuilder, IconName, IntoElement,
-    ParentElement, SettingField, SettingGroup, SettingItem, SettingPage, Slider, SliderState,
-    Styled, ThumbwheelSensitivity, div, h_flex, px, theme, v_flex,
+    AnyElement, App, AppState, BorrowAppContext, Entity, FluentBuilder, GestureSensitivity,
+    IconName, IntoElement, ParentElement, SettingField, SettingGroup, SettingItem, SettingPage,
+    Slider, SliderState, Styled, ThumbwheelSensitivity, div, h_flex, px, theme, v_flex,
 };
 use crate::ui::theme::Typography as _;
 
-pub(super) fn general_page(sensitivity_slider: Entity<SliderState>) -> SettingPage {
+pub(super) fn general_page(
+    sensitivity_slider: Entity<SliderState>,
+    gesture_slider: Entity<SliderState>,
+) -> SettingPage {
     let group = SettingGroup::new()
         .item(
             SettingItem::new(
@@ -20,6 +23,7 @@ pub(super) fn general_page(sensitivity_slider: Entity<SliderState>) -> SettingPa
                 "Scales the thumb wheel's horizontal scroll speed and how readily custom wheel actions trigger."
             )),
         )
+        .item(gesture_sensitivity_item(gesture_slider))
         .item(
             SettingItem::new(
                 tr!("Launch at login"),
@@ -83,9 +87,47 @@ pub(super) fn general_page(sensitivity_slider: Entity<SliderState>) -> SettingPa
         .group(group)
 }
 
+/// The gesture-sensitivity slider row for the General page. Split out so
+/// [`general_page`] stays under the lint's line budget.
+fn gesture_sensitivity_item(slider: Entity<SliderState>) -> SettingItem {
+    SettingItem::new(
+        tr!("Gesture Sensitivity"),
+        SettingField::render(move |_, _, cx| gesture_field(&slider, cx)),
+    )
+    .description(tr!(
+        "How far a held gesture button must travel before a swipe triggers. Higher commits swipes sooner; lower needs more travel."
+    ))
+}
+
 fn sensitivity_field(slider: &Entity<SliderState>, cx: &mut App) -> AnyElement {
     let value = ThumbwheelSensitivity::from_rounded(slider.read(cx).value().start());
-    let is_default = value == ThumbwheelSensitivity::DEFAULT;
+    slider_field(
+        slider,
+        value.to_string(),
+        value == ThumbwheelSensitivity::DEFAULT,
+        cx,
+    )
+}
+
+fn gesture_field(slider: &Entity<SliderState>, cx: &mut App) -> AnyElement {
+    let value = GestureSensitivity::from_rounded(slider.read(cx).value().start());
+    slider_field(
+        slider,
+        value.to_string(),
+        value == GestureSensitivity::DEFAULT,
+        cx,
+    )
+}
+
+/// Shared slider + value-label + "(Default)" layout for the two 1..=100
+/// sensitivity sliders; each sensitivity type supplies its own value/default
+/// facts.
+fn slider_field(
+    slider: &Entity<SliderState>,
+    value: String,
+    is_default: bool,
+    cx: &mut App,
+) -> AnyElement {
     let pal = theme::palette(cx);
     v_flex()
         .flex_shrink_0()
@@ -100,7 +142,7 @@ fn sensitivity_field(slider: &Entity<SliderState>, cx: &mut App) -> AnyElement {
                         .w(px(72.))
                         .text_body()
                         .text_color(pal.text_muted)
-                        .child(value.to_string()),
+                        .child(value),
                 ),
         )
         .when(is_default, |this| {

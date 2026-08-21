@@ -274,6 +274,8 @@ _version: 1
 "Do Nothing": "不执行任何操作"
 "Thumb Wheel Sensitivity": "拇指滚轮灵敏度"
 "Scales the thumb wheel's horizontal scroll speed and how readily custom wheel actions trigger.": "调整拇指滚轮的横向滚动速度，以及自定义滚轮操作的触发难易程度。"
+"Gesture Sensitivity": "手势灵敏度"
+"How far a held gesture button must travel before a swipe triggers. Higher commits swipes sooner; lower needs more travel.": "触发滑动手势前，按住的手势按钮需要移动多远。值越高触发越快，值越低需要的移动越多。"
 "Device offline — reconnect to read DPI range": "设备离线 —— 重新连接以读取 DPI 范围"
 "Loading device DPI range…": "正在读取设备 DPI 范围…"
 "DPI read failed: %{message}": "DPI 读取失败：%{message}"

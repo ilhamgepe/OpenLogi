@@ -3,7 +3,7 @@
 use super::AppState;
 use gpui::App;
 use openlogi_core::config::{
-    AppSettings, Appearance, AssetSourcePreference, ThumbwheelSensitivity,
+    AppSettings, Appearance, AssetSourcePreference, GestureSensitivity, ThumbwheelSensitivity,
 };
 
 impl AppState {
@@ -159,6 +159,18 @@ impl AppState {
         }
         self.config.app_settings.thumbwheel_sensitivity = sensitivity;
         self.persist_and_reload("thumbwheel sensitivity");
+    }
+    /// Set the app-wide gesture-swipe sensitivity and persist it. The agent
+    /// picks it up through the reloaded capture plans (HID++ gesture sources)
+    /// and the republished hook maps (OS-hook gesture buttons). No-op when
+    /// unchanged. Disk failures restore the persisted value and surface a
+    /// configuration error.
+    pub fn set_gesture_sensitivity(&mut self, sensitivity: GestureSensitivity) {
+        if self.config.app_settings.gesture_sensitivity == sensitivity {
+            return;
+        }
+        self.config.app_settings.gesture_sensitivity = sensitivity;
+        self.persist_and_reload("gesture sensitivity");
     }
     pub fn set_auto_download_assets(&mut self, enabled: bool) {
         if self.config.app_settings.auto_download_assets == enabled {

@@ -274,6 +274,8 @@ _version: 1
 "Do Nothing": "Ne rien faire"
 "Thumb Wheel Sensitivity": "Sensibilité de la molette latérale"
 "Scales the thumb wheel's horizontal scroll speed and how readily custom wheel actions trigger.": "Ajuste la vitesse de défilement horizontal de la molette latérale et la facilité de déclenchement des actions personnalisées."
+"Gesture Sensitivity": "Sensibilité des gestes"
+"How far a held gesture button must travel before a swipe triggers. Higher commits swipes sooner; lower needs more travel.": "Distance de déplacement d'un bouton geste maintenu avant qu'un balayage ne se déclenche. Une valeur plus élevée déclenche plus tôt ; plus basse demande plus de déplacement."
 "Device offline — reconnect to read DPI range": "Device offline — reconnect to read DPI range"
 "Loading device DPI range…": "Loading device DPI range…"
 "DPI read failed: %{message}": "DPI read failed: %{message}"

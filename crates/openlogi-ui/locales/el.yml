@@ -274,6 +274,8 @@ _version: 1
 "Do Nothing": "Καμία ενέργεια"
 "Thumb Wheel Sensitivity": "Ευαισθησία πλαϊνού τροχού"
 "Scales the thumb wheel's horizontal scroll speed and how readily custom wheel actions trigger.": "Ρυθμίζει την ταχύτητα οριζόντιας κύλισης του πλαϊνού τροχού και την ευκολία ενεργοποίησης προσαρμοσμένων ενεργειών τροχού."
+"Gesture Sensitivity": "Ευαισθησία χειρονομιών"
+"How far a held gesture button must travel before a swipe triggers. Higher commits swipes sooner; lower needs more travel.": "Πόσο μακριά πρέπει να μετακινηθεί ένα πατημένο κουμπί χειρονομίας πριν ενεργοποιηθεί μια κίνηση σάρωσης. Υψηλότερη τιμή ενεργοποιεί νωρίτερα· χαμηλότερη απαιτεί περισσότερη κίνηση."
 "Device offline — reconnect to read DPI range": "Device offline — reconnect to read DPI range"
 "Loading device DPI range…": "Loading device DPI range…"
 "DPI read failed: %{message}": "DPI read failed: %{message}"

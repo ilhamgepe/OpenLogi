@@ -33,7 +33,9 @@ pub(super) use gpui_component::{
 };
 pub(super) use gpui_updater::{UpdateStatus, Updater};
 pub(super) use openlogi_core::brand::{HELP_URL, RELEASES_URL, REPO_URL};
-pub(super) use openlogi_core::config::{Appearance, AssetSourcePreference, ThumbwheelSensitivity};
+pub(super) use openlogi_core::config::{
+    Appearance, AssetSourcePreference, GestureSensitivity, ThumbwheelSensitivity,
+};
 
 pub(super) use crate::app::menu::{CloseWindow, Minimize, Zoom};
 pub(super) use crate::services::assets::sync::{AssetCommand, AssetControl};
@@ -115,6 +117,7 @@ pub struct SettingsView {
     language_select: Entity<SelectState<Vec<language::LanguageOption>>>,
     asset_source_select: Entity<SelectState<Vec<assets::AssetSourceOption>>>,
     sensitivity_slider: Entity<SliderState>,
+    gesture_slider: Entity<SliderState>,
     /// Shared app-wide updater, surfaced on the Updates page. A launch-time
     /// check result is already visible when the window opens.
     updater: Entity<Updater>,
@@ -184,14 +187,20 @@ impl SettingsView {
             .map_or(ThumbwheelSensitivity::DEFAULT, |s| {
                 s.app_settings().thumbwheel_sensitivity
             });
-        let sensitivity_slider = cx.new(|_| {
-            SliderState::new()
-                .min(f32::from(ThumbwheelSensitivity::MIN))
-                .max(f32::from(ThumbwheelSensitivity::MAX))
-                .default_value(f32::from(sensitivity))
-        });
-        cx.subscribe_in(&sensitivity_slider, window, Self::on_sensitivity_slider)
-            .detach();
+        let sensitivity_slider = Self::sensitivity_slider(
+            f32::from(sensitivity),
+            Self::on_sensitivity_slider,
+            window,
+            cx,
+        );
+
+        let gesture = cx
+            .try_global::<AppState>()
+            .map_or(GestureSensitivity::DEFAULT, |s| {
+                s.app_settings().gesture_sensitivity
+            });
+        let gesture_slider =
+            Self::sensitivity_slider(f32::from(gesture), Self::on_gesture_slider, window, cx);
 
         // Poll the agent's live event monitor while this window is open. The task
         // is held in the view, so closing Settings drops it, polling stops, and
@@ -235,6 +244,7 @@ impl SettingsView {
             language_select,
             asset_source_select,
             sensitivity_slider,
+            gesture_slider,
             updater,
             updater_obs,
             copied: false,
@@ -243,6 +253,20 @@ impl SettingsView {
             #[cfg(all(target_os = "macos", debug_assertions))]
             _monitor_task: monitor_task,
         }
+    }
+
+    /// Build one of the two sensitivity sliders (thumb wheel / gesture) with
+    /// its release handler subscribed, so [`Self::new`] stays within the
+    /// lint's line budget. Both sensitivity types share the `1..=100` scale.
+    fn sensitivity_slider(
+        default: f32,
+        handler: fn(&mut Self, &Entity<SliderState>, &SliderEvent, &mut Window, &mut Context<Self>),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<SliderState> {
+        let slider = cx.new(|_| SliderState::new().min(1.).max(100.).default_value(default));
+        cx.subscribe_in(&slider, window, handler).detach();
+        slider
     }
 
     /// Commit the thumb-wheel sensitivity slider. The label tracks the live
@@ -262,6 +286,26 @@ impl SettingsView {
         if let SliderEvent::Release(value) = event {
             let sensitivity = ThumbwheelSensitivity::from_rounded(value.start());
             cx.update_global::<AppState, _>(|s, _| s.set_thumbwheel_sensitivity(sensitivity));
+        }
+        cx.notify();
+    }
+
+    /// Commit the gesture-sensitivity slider; same release-once persistence
+    /// as the thumb-wheel slider above.
+    #[expect(
+        clippy::unused_self,
+        reason = "gpui subscription handlers must take &mut self"
+    )]
+    fn on_gesture_slider(
+        &mut self,
+        _: &Entity<SliderState>,
+        event: &SliderEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let SliderEvent::Release(value) = event {
+            let sensitivity = GestureSensitivity::from_rounded(value.start());
+            cx.update_global::<AppState, _>(|s, _| s.set_gesture_sensitivity(sensitivity));
         }
         cx.notify();
     }
@@ -361,7 +405,10 @@ impl Render for SettingsView {
                 page_ix: self.initial_page.index(),
                 group_ix: None,
             })
-            .page(general::general_page(self.sensitivity_slider.clone()))
+            .page(general::general_page(
+                self.sensitivity_slider.clone(),
+                self.gesture_slider.clone(),
+            ))
             .page(updates::updates_page(self.updater.clone(), pal));
         // Registered only where grants exist to manage — see the `mod
         // permissions` cfg for why Windows skips it.
