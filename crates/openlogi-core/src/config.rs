@@ -35,7 +35,7 @@ pub use crate::binding::GestureSensitivity;
 
 use crate::binding::{
     Action, ActionRingConfig, ActionRingIcon, ActionRingSlot, Binding, ButtonId, GestureDirection,
-    RingAction, default_binding, default_binding_for, default_gesture_binding,
+    KeyCombo, RingAction, default_binding, default_binding_for, default_gesture_binding,
 };
 use crate::hid::Dpi;
 use settings::GestureOwner;
@@ -477,6 +477,15 @@ impl Config {
             .or_default()
             .action_ring
             .haptics = enabled;
+    }
+
+    /// Set or clear the keyboard chord that opens `device_key`'s ring.
+    pub fn set_action_ring_shortcut(&mut self, device_key: &str, shortcut: Option<KeyCombo>) {
+        self.devices
+            .entry(device_key.to_string())
+            .or_default()
+            .action_ring
+            .shortcut = shortcut;
     }
 
     /// Replace or clear one slot in the default Actions Ring layout.

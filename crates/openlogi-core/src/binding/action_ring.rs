@@ -11,7 +11,7 @@ use nutype::nutype;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use super::Action;
+use super::{Action, KeyCombo};
 
 mod icon;
 
@@ -302,6 +302,11 @@ pub struct ActionRingConfig {
     /// Complete layout overrides keyed by foreground application identifier.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub per_app: BTreeMap<String, ActionRingLayout>,
+    /// A keyboard chord that opens this device's ring, so the ring trigger is
+    /// available without the physical gesture button. `None` (the default)
+    /// means the ring opens only from a bound button.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shortcut: Option<KeyCombo>,
 }
 
 impl Default for ActionRingConfig {
@@ -311,6 +316,7 @@ impl Default for ActionRingConfig {
             haptics: true,
             default: ActionRingLayout::default(),
             per_app: BTreeMap::new(),
+            shortcut: None,
         }
     }
 }
@@ -492,5 +498,38 @@ Bottom = { action = { CustomShortcut = "Cmd+Shift+P" } }
 
         assert_eq!(config.effective_layout(Some("com.apple.Safari")), safari);
         assert_eq!(config.effective_layout(Some("other")), config.default);
+    }
+
+    #[test]
+    fn ring_shortcut_roundtrips_and_keeps_the_default_short() {
+        // Default: no shortcut, and the value still equals the implicit default.
+        let config = ActionRingConfig::default();
+        assert_eq!(config.shortcut, None);
+        assert!(config.is_default());
+        let encoded = toml::to_string(&config).expect("could not serialize ring config");
+        assert!(
+            !encoded.contains("shortcut"),
+            "default must omit shortcut: {encoded}"
+        );
+
+        // A set shortcut serializes as the canonical text chord and round-trips.
+        let config = ActionRingConfig {
+            shortcut: Some("Cmd+Shift+G".parse().expect("valid shortcut")),
+            ..ActionRingConfig::default()
+        };
+        let encoded = toml::to_string(&config).expect("could not serialize ring config");
+        assert!(encoded.contains("shortcut = \"Cmd+Shift+G\""), "{encoded}");
+        assert_eq!(
+            toml::from_str::<ActionRingConfig>(&encoded),
+            Ok(config.clone())
+        );
+        assert!(
+            !config.is_default(),
+            "a configured shortcut is not the default"
+        );
+        assert_eq!(
+            config.shortcut.as_ref().map(KeyCombo::rendered_label),
+            Some("Cmd+Shift+G".to_string())
+        );
     }
 }

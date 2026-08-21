@@ -9,10 +9,16 @@ use gpui::{
     Styled, Subscription, Window, div, prelude::FluentBuilder as _, px, rgb, svg,
 };
 use gpui_component::{
-    Icon, IconName, Selectable as _, button::Button, h_flex, input::InputState, tooltip::Tooltip,
+    Icon, IconName, Selectable as _, Sizable as _,
+    button::Button,
+    h_flex,
+    input::{Input, InputState},
+    tooltip::Tooltip,
     v_flex,
 };
-use openlogi_core::binding::{ActionRingEntry, ActionRingIcon, ActionRingLayout, ActionRingSlot};
+use openlogi_core::binding::{
+    ActionRingEntry, ActionRingIcon, ActionRingLayout, ActionRingSlot, KeyCombo,
+};
 
 use self::action_icons::action_icon_path;
 use self::editor::action_library;
@@ -25,6 +31,9 @@ pub struct ActionRingPanel {
     selected_slot: ActionRingSlot,
     application_input: Option<Entity<InputState>>,
     shortcut_input: Option<Entity<InputState>>,
+    /// Input for the ring's keyboard shortcut (separate from the per-slot
+    /// `shortcut_input`, which edits a slot's `CustomShortcut` action).
+    ring_shortcut_input: Option<Entity<InputState>>,
     library_scroll: ScrollHandle,
     #[expect(dead_code, reason = "held to keep the AppState observer alive")]
     state_obs: Subscription,
@@ -37,6 +46,7 @@ impl ActionRingPanel {
             selected_slot: ActionRingSlot::Top,
             application_input: None,
             shortcut_input: None,
+            ring_shortcut_input: None,
             library_scroll: ScrollHandle::new(),
             state_obs: cx.observe_global::<AppState>(|_, cx| cx.notify()),
         }
@@ -60,6 +70,12 @@ impl Render for ActionRingPanel {
         let shortcut_input = editor_input(
             &mut self.shortcut_input,
             tr!("Shortcut, e.g. Cmd+Shift+P"),
+            window,
+            cx,
+        );
+        let ring_shortcut_input = editor_input(
+            &mut self.ring_shortcut_input,
+            tr!("Shortcut, e.g. Cmd+Shift+G"),
             window,
             cx,
         );
@@ -95,55 +111,118 @@ impl Render for ActionRingPanel {
                         pal,
                     )),
             )
-            .child(
-                h_flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .child(
-                        v_flex()
-                            .child(div().text_body().child(tr!("Actions Ring")))
-                            .child(
-                                div()
-                                    .text_caption()
-                                    .text_color(pal.text_muted)
-                                    .child(tr!("Open at the current cursor position.")),
-                            ),
-                    )
-                    .child(toggle_button(
-                        "ring-enabled",
-                        ring.enabled,
-                        |state, enabled| {
-                            state.commit_action_ring_enabled(enabled);
-                        },
-                    )),
-            )
+            .child(toggle_row(
+                "ring-enabled",
+                tr!("Actions Ring"),
+                tr!("Open at the current cursor position."),
+                ring.enabled,
+                AppState::commit_action_ring_enabled,
+                pal,
+            ))
             .when(haptics_supported, |panel| {
-                panel.child(
-                    h_flex()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .child(
-                            v_flex()
-                                .child(div().text_body().child(tr!("Haptic feedback")))
-                                .child(
-                                    div()
-                                        .text_caption()
-                                        .text_color(pal.text_muted)
-                                        .child(tr!("Play feedback when hovering and activating.")),
-                                ),
-                        )
-                        .child(toggle_button(
-                            "ring-haptics",
-                            ring.haptics,
-                            |state, enabled| {
-                                state.commit_action_ring_haptics(enabled);
-                            },
-                        )),
-                )
+                panel.child(toggle_row(
+                    "ring-haptics",
+                    tr!("Haptic feedback"),
+                    tr!("Play feedback when hovering and activating."),
+                    ring.haptics,
+                    AppState::commit_action_ring_haptics,
+                    pal,
+                ))
             })
+            .child(ring_shortcut_row(
+                ring.shortcut.is_some(),
+                &ring_shortcut_input,
+                pal,
+            ))
     }
+}
+
+/// A labelled toggle row (enabled / haptics): text + description on the left,
+/// the On/Off button on the right.
+fn toggle_row(
+    id: &'static str,
+    title: impl Into<SharedString>,
+    description: impl Into<SharedString>,
+    enabled: bool,
+    commit: impl Fn(&mut AppState, bool) + 'static,
+    pal: Palette,
+) -> impl IntoElement {
+    let title = title.into();
+    let description = description.into();
+    h_flex()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .child(
+            v_flex().child(div().text_body().child(title)).child(
+                div()
+                    .text_caption()
+                    .text_color(pal.text_muted)
+                    .child(description),
+            ),
+        )
+        .child(toggle_button(id, enabled, commit))
+}
+
+/// The "Shortcut" row: an input for a key chord plus Set/Clear buttons, wired
+/// to [`AppState::commit_action_ring_shortcut`] so the chord is persisted and
+/// republished to the agent's hook live.
+fn ring_shortcut_row(
+    has_shortcut: bool,
+    input: &Entity<InputState>,
+    pal: Palette,
+) -> impl IntoElement {
+    let set_input = input.clone();
+    h_flex()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .child(
+            v_flex()
+                .child(div().text_body().child(tr!("Shortcut")))
+                .child(
+                    div()
+                        .text_caption()
+                        .text_color(pal.text_muted)
+                        .child(tr!("Open the ring from any keyboard.")),
+                ),
+        )
+        .child(
+            h_flex()
+                .gap_2()
+                .child(
+                    div()
+                        .w(px(150.))
+                        .child(Input::new(input).small().cleanable(true)),
+                )
+                .child(
+                    Button::new("ring-shortcut-set")
+                        .compact()
+                        .label(tr!("Set"))
+                        .on_click(move |_, _, cx| {
+                            let text = set_input.read(cx).value().to_string();
+                            if let Ok(combo) = text.parse::<KeyCombo>() {
+                                cx.update_global::<AppState, _>(|state, _| {
+                                    state.commit_action_ring_shortcut(Some(combo));
+                                });
+                                cx.refresh_windows();
+                            }
+                        }),
+                )
+                .when(has_shortcut, |row| {
+                    row.child(
+                        Button::new("ring-shortcut-clear")
+                            .compact()
+                            .label(tr!("Clear"))
+                            .on_click(|_, _, cx| {
+                                cx.update_global::<AppState, _>(|state, _| {
+                                    state.commit_action_ring_shortcut(None);
+                                });
+                                cx.refresh_windows();
+                            }),
+                    )
+                }),
+        )
 }
 
 fn editor_input(

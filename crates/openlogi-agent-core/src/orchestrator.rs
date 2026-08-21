@@ -249,6 +249,10 @@ impl Orchestrator {
             gesture_sensitivity: key.map_or(self.config.app_settings.gesture_sensitivity, |key| {
                 self.config.gesture_sensitivity(key)
             }),
+            // The current device's Actions Ring shortcut, so the hook's
+            // keyboard arm can open the ring from a configured chord. Falls
+            // back to `None` (button-only triggers) when unset.
+            ring_shortcut: key.and_then(|key| self.config.action_ring(key).shortcut),
         }
     }
 

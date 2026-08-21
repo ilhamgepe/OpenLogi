@@ -3,7 +3,7 @@
 use std::{assert_matches, fs};
 
 use super::*;
-use crate::binding::{default_binding, default_gesture_binding};
+use crate::binding::{KeyCombo, default_binding, default_gesture_binding};
 use crate::hid::{Dpi, SmartShiftAutoDisengage, SmartShiftThreshold, TunableTorque};
 
 fn write_and_read(config: &Config) -> Config {
@@ -149,6 +149,25 @@ fn keyboard_section_roundtrips_through_config() {
             .get(&"f17".parse::<KeyTrigger>().expect("parse key trigger")),
         Some(&Action::MissionControl)
     );
+}
+
+#[test]
+fn ring_shortcut_is_set_and_cleared_per_device() {
+    let mut config = Config::default();
+    assert_eq!(config.action_ring("mouse").shortcut, None);
+
+    let combo: KeyCombo = "Cmd+Shift+G".parse().expect("valid shortcut");
+    config.set_action_ring_shortcut("mouse", Some(combo.clone()));
+    assert_eq!(config.action_ring("mouse").shortcut, Some(combo.clone()));
+
+    // Another device's ring is untouched.
+    assert_eq!(config.action_ring("other").shortcut, None);
+
+    let roundtripped = write_and_read(&config);
+    assert_eq!(roundtripped.action_ring("mouse").shortcut, Some(combo));
+
+    config.set_action_ring_shortcut("mouse", None);
+    assert_eq!(config.action_ring("mouse").shortcut, None);
 }
 
 #[test]

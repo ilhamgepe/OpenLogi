@@ -32,6 +32,27 @@ impl KeyboardUsage {
         self.into_inner()
     }
 
+    /// The macOS virtual keycode this usage posts as — the canonical keycode
+    /// space the hook reports on every platform (macOS `kVK_*`, and Windows
+    /// translated to `kVK_*`). Inverse of [`Self::from_macos_keycode`].
+    #[must_use]
+    pub fn macos_keycode(self) -> Option<u16> {
+        hid_usage_to_macos(self.into_inner())
+    }
+
+    /// The usage whose macOS virtual keycode is `keycode`, or `None` when no
+    /// supported usage maps there. Inverse of [`Self::macos_keycode`].
+    #[must_use]
+    pub fn from_macos_keycode(keycode: u16) -> Option<Self> {
+        // The usage→keycode table is a bijection over the supported usages, so
+        // scanning it for the first usage whose keycode matches is the inverse.
+        (0x04..=0x52).chain(0x68..=0x6f).find_map(|usage| {
+            let usage = u8::try_from(usage).ok()?;
+            let usage = Self::try_from(usage).ok()?;
+            (usage.macos_keycode() == Some(keycode)).then_some(usage)
+        })
+    }
+
     fn label(self) -> String {
         let code = self.into_inner();
         match code {
@@ -74,6 +95,60 @@ impl KeyboardUsage {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 #[error("unsupported keyboard usage: {0:#04x}")]
 pub struct KeyboardUsageError(pub u8);
+
+/// macOS `kVK_*` keycodes for the supported usages, in the order the
+/// per-usage match arms below consume them: letters A–Z, digits 1–0, then
+/// F1–F20. This is the single table both the injector (post a chord) and the
+/// hook matcher (recognise a chord) consult, so the two can never drift.
+const MACOS_LETTERS: [u16; 26] = [
+    0x00, 0x0b, 0x08, 0x02, 0x0e, 0x03, 0x05, 0x04, 0x22, 0x26, 0x28, 0x25, 0x2e, 0x2d, 0x1f, 0x23,
+    0x0c, 0x0f, 0x01, 0x11, 0x20, 0x09, 0x0d, 0x07, 0x10, 0x06,
+];
+const MACOS_DIGITS: [u16; 10] = [0x12, 0x13, 0x14, 0x15, 0x17, 0x16, 0x1a, 0x1c, 0x19, 0x1d];
+const MACOS_FUNCTIONS: [u16; 20] = [
+    0x7a, 0x78, 0x63, 0x76, 0x60, 0x61, 0x62, 0x64, 0x65, 0x6d, 0x67, 0x6f, 0x69, 0x6b, 0x71, 0x6a,
+    0x40, 0x4f, 0x50, 0x5a,
+];
+
+/// The macOS virtual keycode for a USB HID keyboard usage, or `None` for
+/// usages with no mapping. The hook reports macOS `kVK_*` keycodes on every
+/// platform, so this is how a [`KeyCombo`] (which persists platform-neutral
+/// HID usages) is posted and matched against hook events.
+#[must_use]
+pub fn hid_usage_to_macos(usage: u8) -> Option<u16> {
+    match usage {
+        0x04..=0x1d => MACOS_LETTERS.get(usize::from(usage - 0x04)).copied(),
+        0x1e..=0x27 => MACOS_DIGITS.get(usize::from(usage - 0x1e)).copied(),
+        0x3a..=0x45 => MACOS_FUNCTIONS.get(usize::from(usage - 0x3a)).copied(),
+        0x68..=0x6f => MACOS_FUNCTIONS.get(usize::from(usage - 0x68 + 12)).copied(),
+        0x28 => Some(0x24), // Enter
+        0x29 => Some(0x35), // Escape
+        0x2a => Some(0x33), // Backspace
+        0x2b => Some(0x30), // Tab
+        0x2c => Some(0x31), // Space
+        0x2d => Some(0x1b), // -
+        0x2e => Some(0x18), // =
+        0x2f => Some(0x21), // [
+        0x30 => Some(0x1e), // ]
+        0x31 => Some(0x2a), // \
+        0x33 => Some(0x29), // ;
+        0x34 => Some(0x27), // '
+        0x35 => Some(0x32), // `
+        0x36 => Some(0x2b), // ,
+        0x37 => Some(0x2f), // .
+        0x38 => Some(0x2c), // /
+        0x4a => Some(0x73), // Home
+        0x4b => Some(0x74), // PageUp
+        0x4c => Some(0x75), // Delete
+        0x4d => Some(0x77), // End
+        0x4e => Some(0x79), // PageDown
+        0x4f => Some(0x7c), // Right
+        0x50 => Some(0x7b), // Left
+        0x51 => Some(0x7d), // Down
+        0x52 => Some(0x7e), // Up
+        _ => None,
+    }
+}
 
 #[expect(
     clippy::trivially_copy_pass_by_ref,
@@ -440,5 +515,86 @@ mod tests {
         let encoded = toml::to_string(&wrapper).expect("shortcut serialization failed");
         assert_eq!(encoded, "shortcut = \"Cmd+Shift+P\"\n");
         assert_eq!(toml::from_str::<Wrapper>(&encoded), Ok(wrapper));
+    }
+
+    #[test]
+    fn usage_to_macos_keycode_maps_every_supported_usage() {
+        // Every usage the parser accepts must have a macOS keycode, or the
+        // shortcut could be configured but never fire (the hook matches in the
+        // macOS keycode space).
+        for usage in 0x04..=0x52 {
+            if KeyboardUsage::try_from(usage).is_err() {
+                continue;
+            }
+            let Some(keycode) = KeyboardUsage::try_from(usage)
+                .expect("valid usage")
+                .macos_keycode()
+            else {
+                panic!("usage 0x{usage:02X} is supported but has no macOS keycode");
+            };
+            assert!(
+                KeyboardUsage::from_macos_keycode(keycode).is_some(),
+                "keycode 0x{keycode:02X} must reverse-map to a usage"
+            );
+        }
+        for usage in 0x68..=0x6f {
+            let keycode = KeyboardUsage::try_from(usage)
+                .expect("valid usage")
+                .macos_keycode()
+                .expect("F13-F20 must map");
+            assert!(
+                KeyboardUsage::from_macos_keycode(keycode).is_some(),
+                "keycode 0x{keycode:02X} must reverse-map to a usage"
+            );
+        }
+    }
+
+    #[test]
+    fn macos_keycode_roundtrips_through_from_macos_keycode() {
+        for usage in 0x04..=0x52 {
+            let Ok(usage) = KeyboardUsage::try_from(usage) else {
+                continue;
+            };
+            let keycode = usage.macos_keycode().expect("supported usage maps");
+            assert_eq!(
+                KeyboardUsage::from_macos_keycode(keycode),
+                Some(usage),
+                "usage 0x{:02X} must roundtrip through its macOS keycode",
+                usage.code(),
+            );
+        }
+    }
+
+    #[test]
+    fn macos_keycode_pins_representative_rows() {
+        assert_eq!(
+            KeyboardUsage::try_from(0x04).unwrap().macos_keycode(),
+            Some(0x00)
+        ); // A
+        assert_eq!(
+            KeyboardUsage::try_from(0x13).unwrap().macos_keycode(),
+            Some(0x23)
+        ); // P
+        assert_eq!(
+            KeyboardUsage::try_from(0x50).unwrap().macos_keycode(),
+            Some(0x7b)
+        ); // Left
+        assert_eq!(
+            KeyboardUsage::try_from(0x3a).unwrap().macos_keycode(),
+            Some(0x7a)
+        ); // F1
+        assert_eq!(
+            KeyboardUsage::try_from(0x6f).unwrap().macos_keycode(),
+            Some(0x5a)
+        ); // F20
+        assert_eq!(
+            KeyboardUsage::from_macos_keycode(0x00),
+            KeyboardUsage::try_from(0x04).ok()
+        ); // A
+        assert_eq!(
+            KeyboardUsage::from_macos_keycode(0x7b),
+            KeyboardUsage::try_from(0x50).ok()
+        ); // Left
+        assert_eq!(KeyboardUsage::from_macos_keycode(0x1234), None);
     }
 }

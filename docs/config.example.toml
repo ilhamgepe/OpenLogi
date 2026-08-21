@@ -43,6 +43,8 @@ MiddleClick = { CustomShortcut = "F1" }
 [devices."receiver:aabbccdd:slot:1".action_ring]
 enabled = true
 haptics = true
+# Open this device's Actions Ring from any keyboard with this chord.
+shortcut = "Cmd+Shift+G"
 
 [devices."receiver:aabbccdd:slot:1".action_ring.default.slots]
 Top = { action = "Copy", icon = "Keyboard" }

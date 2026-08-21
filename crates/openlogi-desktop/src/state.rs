@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 
 use gpui::Global;
 use openlogi_core::binding::{
-    Action, ActionRingConfig, ActionRingIcon, ActionRingSlot, ButtonId, GestureDirection,
+    Action, ActionRingConfig, ActionRingIcon, ActionRingSlot, ButtonId, GestureDirection, KeyCombo,
     RingAction,
 };
 use openlogi_core::config::{Config, ConfigFile, KeyTrigger};
@@ -479,6 +479,22 @@ impl AppState {
         };
         self.config.set_action_ring_haptics(&key, enabled);
         self.persist_and_reload("Actions Ring haptics");
+    }
+
+    /// Set or clear the keyboard chord that opens the active device's ring.
+    /// `None` removes the shortcut (the ring then opens only from a bound
+    /// button). Persists and tells the agent to republish the hook maps, so
+    /// the change is live without a restart.
+    pub fn commit_action_ring_shortcut(&mut self, shortcut: Option<KeyCombo>) {
+        let Some(key) = self
+            .current_record()
+            .and_then(DeviceRecord::persistent_config_key)
+            .map(str::to_string)
+        else {
+            return;
+        };
+        self.config.set_action_ring_shortcut(&key, shortcut);
+        self.persist_and_reload("Actions Ring shortcut");
     }
 }
 

@@ -1,6 +1,6 @@
 //! AppState unit tests.
 
-use openlogi_core::binding::{Action, Binding, ButtonId};
+use openlogi_core::binding::{Action, Binding, ButtonId, KeyCombo};
 use openlogi_core::config::{
     Config, DeviceIdentity, GestureSensitivity, LightSettings, Lighting, ScrollResolution,
     ThumbwheelSensitivity,
@@ -1037,4 +1037,41 @@ fn gesture_maps_cover_every_gesture_mode_button() {
         maps.contains_key(&ButtonId::Back),
         "a promoted OS-hook button gets its own menu simultaneously"
     );
+}
+
+#[test]
+fn ring_shortcut_commits_to_the_active_device_and_clears() {
+    let mut config = Config::default();
+    config.set_device_identity(
+        "2b042",
+        DeviceIdentity {
+            display_name: "MX Master 4".to_string(),
+            kind: DeviceKind::Mouse,
+            capabilities: Capabilities::presumed_from_kind(DeviceKind::Mouse),
+            light_capabilities: None,
+            model_info: None,
+            codename: None,
+            driver_id: None,
+            registry_model_id: None,
+        },
+    );
+    let (commands, _receiver) = tokio::sync::mpsc::unbounded_channel();
+    let mut state = AppState::with_runtime(
+        config,
+        &[],
+        &[],
+        &AssetResolver::new(),
+        &[],
+        ConfigPersistence::MemoryOnly,
+        commands,
+    );
+
+    assert_eq!(state.current_action_ring().shortcut, None);
+
+    let combo: KeyCombo = "Cmd+Shift+G".parse().expect("valid shortcut");
+    state.commit_action_ring_shortcut(Some(combo.clone()));
+    assert_eq!(state.current_action_ring().shortcut, Some(combo));
+
+    state.commit_action_ring_shortcut(None);
+    assert_eq!(state.current_action_ring().shortcut, None);
 }

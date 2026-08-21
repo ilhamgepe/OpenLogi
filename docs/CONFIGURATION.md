@@ -60,7 +60,9 @@ Common device fields are:
 - `per_app_bindings`: sparse action overlays keyed by macOS bundle id, Linux
   application id, exact lower-cased Windows executable path, or
   `exe:<filename>.exe`
-- `action_ring`: default and complete per-application eight-slot layouts
+- `action_ring`: default and complete per-application eight-slot layouts, plus
+  an optional `shortcut` (a custom-shortcut chord) that opens the ring from any
+  keyboard without a bound gesture button
 - `lighting`, `smartshift`, standalone `light`, and camera controls / profiles
 - `host_switch_targets` and `fn_lock` for compatible keyboards
 - `identity` and `disabled_gestures`, which are application-managed metadata
@@ -92,3 +94,12 @@ Top = { action = { CustomShortcut = "Cmd+Shift+P" }, icon = "Keyboard", label = 
 ```
 
 `ShowActionsRing` is rejected inside a ring slot to prevent recursive rings.
+
+A device's ring may also carry a `shortcut` — a keyboard chord that opens it
+from anywhere (the OS hook matches it on key-down and suppresses the key), so
+the ring is usable without the physical gesture button:
+
+```toml
+[devices."receiver:aabbccdd:slot:1".action_ring]
+shortcut = "Cmd+Shift+G"
+```

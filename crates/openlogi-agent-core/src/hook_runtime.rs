@@ -13,7 +13,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use openlogi_core::binding::{
-    Action, ButtonId, GestureDirection, GestureSensitivity, SwipeAccumulator, default_binding,
+    Action, ButtonId, GestureDirection, GestureSensitivity, KeyCombo, SwipeAccumulator,
+    default_binding,
 };
 use openlogi_core::config::{KeyModifiers, KeyTrigger};
 use openlogi_hid::{CaptureChannel, ChannelRegistry};
@@ -97,6 +98,10 @@ pub struct HookMaps {
     /// with, published atomically with the maps so a config change takes effect
     /// on the next hold without restarting the hook.
     pub gesture_sensitivity: GestureSensitivity,
+    /// The current device's configured Actions Ring shortcut, matched by the
+    /// keyboard arm of the hook. `None` means the ring opens only from a bound
+    /// button (or a `[keyboard]` F-key binding).
+    pub ring_shortcut: Option<KeyCombo>,
 }
 
 /// Shared, atomically-published [`HookMaps`], threaded between the config owner
@@ -119,6 +124,25 @@ fn convert_modifiers(m: openlogi_hook::KeyModifiers) -> KeyModifiers {
         option: m.option,
         command: m.command,
     }
+}
+
+/// Whether a hook key event (macOS `kVK_*` keycode + hook modifier flags)
+/// matches a configured [`KeyCombo`]. Super counts as Command — macOS has no
+/// Super key, and the hook reports the Command flag for it (see
+/// [`KeyCombo::has_super`]).
+fn key_combo_matches(
+    combo: &KeyCombo,
+    keycode: u16,
+    modifiers: openlogi_hook::KeyModifiers,
+) -> bool {
+    if combo.key().macos_keycode() != Some(keycode) {
+        return false;
+    }
+    let command = combo.has_command() || combo.has_super();
+    command == modifiers.command
+        && combo.has_shift() == modifiers.shift
+        && combo.has_control() == modifiers.control
+        && combo.has_option() == modifiers.option
 }
 
 /// Tracks which OS-hook button (Middle/Back/Forward) is mid-hold and defers the
@@ -460,20 +484,34 @@ pub fn start(
                 keycode,
                 modifiers: convert_modifiers(modifiers),
             };
-            match keyboard_bindings
+            let action = keyboard_bindings
                 .try_read()
                 .ok()
-                .and_then(|m| m.get(&trigger).cloned())
+                .and_then(|m| m.get(&trigger).cloned());
+            if let Some(action) = action {
+                info!(keycode, action = %action.label(), "key → executing bound action");
+                return if try_queue_action(&action_tx, action) {
+                    EventDisposition::Suppress
+                } else {
+                    EventDisposition::PassThrough
+                };
+            }
+            // No explicit [keyboard] binding: fall back to the current
+            // device's Actions Ring shortcut, so the ring can be opened
+            // from the keyboard without a bound gesture button. Only
+            // key-down fires (key-up must not double-trigger the ring).
+            let shortcut = hooks.try_read().ok().and_then(|m| m.ring_shortcut.clone());
+            if let Some(combo) = shortcut
+                && key_combo_matches(&combo, keycode, modifiers)
             {
-                Some(action) => {
-                    info!(keycode, action = %action.label(), "key → executing bound action");
-                    if try_queue_action(&action_tx, action) {
-                        EventDisposition::Suppress
-                    } else {
-                        EventDisposition::PassThrough
-                    }
+                info!(keycode, action = %Action::ShowActionsRing.label(), "ring shortcut → opening Actions Ring");
+                if try_queue_action(&action_tx, Action::ShowActionsRing) {
+                    EventDisposition::Suppress
+                } else {
+                    EventDisposition::PassThrough
                 }
-                None => EventDisposition::PassThrough,
+            } else {
+                EventDisposition::PassThrough
             }
         }
     });
@@ -806,6 +844,89 @@ mod tests {
     }
 
     #[test]
+    fn key_combo_matches_on_key_and_modifiers() {
+        let combo = "Cmd+Shift+G".parse::<KeyCombo>().expect("valid shortcut");
+
+        // Same key, exact modifier mask → match.
+        let mods = openlogi_hook::KeyModifiers {
+            shift: true,
+            control: false,
+            option: false,
+            command: true,
+        };
+        assert!(
+            key_combo_matches(&combo, 0x05 /* kVK_G */, mods),
+            "Cmd+Shift+G must match"
+        );
+
+        // Wrong key with the same modifiers → no match.
+        assert!(!key_combo_matches(&combo, 0x00 /* kVK_A */, mods));
+
+        // Missing modifier → no match.
+        assert!(!key_combo_matches(
+            &combo,
+            0x05,
+            openlogi_hook::KeyModifiers {
+                shift: true,
+                control: false,
+                option: false,
+                command: false,
+            }
+        ));
+
+        // Extra modifier → no match (exact mask required).
+        assert!(!key_combo_matches(
+            &combo,
+            0x05,
+            openlogi_hook::KeyModifiers {
+                shift: true,
+                control: true,
+                option: false,
+                command: true,
+            }
+        ));
+    }
+
+    #[test]
+    fn key_combo_matches_super_as_command_on_macos() {
+        // macOS has no Super key — the hook reports Command for it, and the
+        // shortcut vocabulary maps Super → Command (see `KeyCombo::has_super`).
+        let combo = "Super+G".parse::<KeyCombo>().expect("valid shortcut");
+        let mods = openlogi_hook::KeyModifiers {
+            shift: false,
+            control: false,
+            option: false,
+            command: true,
+        };
+        assert!(
+            key_combo_matches(&combo, 0x05 /* kVK_G */, mods),
+            "Super+G must match a Command-held event on macOS"
+        );
+    }
+
+    #[test]
+    fn key_combo_matches_without_modifiers_needs_none_held() {
+        let combo = "G".parse::<KeyCombo>().expect("valid shortcut");
+        let none = openlogi_hook::KeyModifiers {
+            shift: false,
+            control: false,
+            option: false,
+            command: false,
+        };
+        assert!(key_combo_matches(&combo, 0x05 /* kVK_G */, none));
+        assert!(!key_combo_matches(
+            &combo,
+            0x05,
+            openlogi_hook::KeyModifiers {
+                shift: true,
+                control: false,
+                option: false,
+                command: false,
+            }
+        ));
+    }
+
+    #[test]
     fn rebound_horizontal_wheel_maps_to_thumbwheel_directions() {
         let maps = HookMaps {
             bindings: BTreeMap::from([
@@ -814,6 +935,7 @@ mod tests {
             ]),
             gestures: BTreeMap::new(),
             gesture_sensitivity: GestureSensitivity::DEFAULT,
+            ring_shortcut: None,
         };
         assert_eq!(
             rebound_thumbwheel_action(&maps, 1.0),
@@ -841,6 +963,7 @@ mod tests {
             ]),
             gestures: BTreeMap::new(),
             gesture_sensitivity: GestureSensitivity::DEFAULT,
+            ring_shortcut: None,
         };
         assert_eq!(rebound_thumbwheel_action(&maps, 1.0), None);
         assert_eq!(rebound_thumbwheel_action(&maps, -1.0), None);
