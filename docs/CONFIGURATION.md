@@ -76,6 +76,11 @@ Back = { CustomShortcut = "Cmd+Shift+P" }
 MiddleClick = { OpenApplication = { path = "~/Downloads", display_name = "Downloads" } }
 ```
 
+Custom shortcuts accept the modifiers `cmd`/`command`/`meta`/`win` (mapped to
+Ctrl on Linux), `ctrl`/`control`, `alt`/`option`, `shift`, and `super` (the
+Linux Super / Windows logo key; Command on macOS). Example:
+`Ctrl+Super+Left`.
+
 An Actions Ring entry wraps the action and may add an icon or literal label:
 
 ```toml

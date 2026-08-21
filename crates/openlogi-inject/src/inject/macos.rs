@@ -273,6 +273,11 @@ fn post_keycombo(combo: &KeyCombo) {
     if combo.has_command() {
         flags |= CGEventFlags::CGEventFlagCommand;
     }
+    if combo.has_super() {
+        // macOS has no Super key — Command is its primary modifier, so a
+        // `Super+…` chord written for Linux/Windows maps to Cmd on macOS.
+        flags |= CGEventFlags::CGEventFlagCommand;
+    }
     if combo.has_shift() {
         flags |= CGEventFlags::CGEventFlagShift;
     }

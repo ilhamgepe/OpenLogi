@@ -10,7 +10,8 @@ const MOD_COMMAND: u8 = 1 << 0;
 const MOD_SHIFT: u8 = 1 << 1;
 const MOD_CONTROL: u8 = 1 << 2;
 const MOD_OPTION: u8 = 1 << 3;
-const ALL_MODIFIERS: u8 = MOD_COMMAND | MOD_SHIFT | MOD_CONTROL | MOD_OPTION;
+const MOD_SUPER: u8 = 1 << 4;
+const ALL_MODIFIERS: u8 = MOD_COMMAND | MOD_SHIFT | MOD_CONTROL | MOD_OPTION | MOD_SUPER;
 
 /// USB HID keyboard usage supported by custom shortcuts.
 ///
@@ -191,6 +192,13 @@ impl KeyCombo {
         self.modifiers & MOD_OPTION != 0
     }
 
+    /// Whether the chord includes Super — the Linux Super / Windows logo key.
+    /// Maps to Command on macOS, where Command is the primary modifier.
+    #[must_use]
+    pub const fn has_super(&self) -> bool {
+        self.modifiers & MOD_SUPER != 0
+    }
+
     /// Canonical user-facing chord label.
     #[must_use]
     pub fn rendered_label(&self) -> String {
@@ -200,6 +208,9 @@ impl KeyCombo {
         }
         if self.has_control() {
             parts.push("Ctrl".to_string());
+        }
+        if self.has_super() {
+            parts.push("Super".to_string());
         }
         if self.has_option() {
             parts.push("Alt".to_string());
@@ -270,6 +281,7 @@ fn parse_modifier(token: &str) -> Option<u8> {
         "shift" => Some(MOD_SHIFT),
         "ctrl" | "control" => Some(MOD_CONTROL),
         "alt" | "option" => Some(MOD_OPTION),
+        "super" => Some(MOD_SUPER),
         _ => None,
     }
 }
@@ -354,6 +366,25 @@ mod tests {
         let combo = "Cmd+A".parse::<KeyCombo>().expect("valid shortcut failed");
         assert_eq!(combo.key().code(), 0x04);
         assert_eq!(combo.rendered_label(), "Cmd+A");
+    }
+
+    #[test]
+    fn parses_super_modifier() {
+        let combo = "Ctrl+Super+Left"
+            .parse::<KeyCombo>()
+            .expect("valid shortcut failed");
+        assert!(combo.has_control());
+        assert!(combo.has_super());
+        assert!(!combo.has_command());
+        assert_eq!(combo.key().code(), 0x50);
+        assert_eq!(combo.rendered_label(), "Ctrl+Super+Left");
+
+        let combo = "Super+W"
+            .parse::<KeyCombo>()
+            .expect("valid shortcut failed");
+        assert!(combo.has_super());
+        assert_eq!(combo.key().code(), 0x1a);
+        assert_eq!(combo.rendered_label(), "Super+W");
     }
 
     #[test]

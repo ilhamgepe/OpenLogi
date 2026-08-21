@@ -374,11 +374,17 @@ pub(super) fn device_node() -> Option<std::path::PathBuf> {
 ///
 /// macOS Cmd (`MOD_CMD`) and Ctrl (`MOD_CTRL`) both map to `KEY_LEFTCTRL`;
 /// the bitwise-OR check deduplicates them so at most one Ctrl is pushed.
-/// Order is canonical: Ctrl → Shift → Alt.
+/// `Super` (`MOD_SUPER`) maps to `KEY_LEFTMETA` — the Windows/Super key —
+/// which is the Linux meta modifier KDE/GNOME shortcuts use (e.g. workspace
+/// switching with Ctrl+Super+Arrow).
+/// Order is canonical: Ctrl → Super → Shift → Alt.
 fn modifiers_to_keycodes(combo: &openlogi_core::binding::KeyCombo) -> Vec<KeyCode> {
     let mut modifiers = Vec::new();
     if combo.has_command() || combo.has_control() {
         modifiers.push(KeyCode::KEY_LEFTCTRL);
+    }
+    if combo.has_super() {
+        modifiers.push(KeyCode::KEY_LEFTMETA);
     }
     if combo.has_shift() {
         modifiers.push(KeyCode::KEY_LEFTSHIFT);

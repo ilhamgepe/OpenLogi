@@ -260,6 +260,9 @@ fn post_custom_shortcut(combo: &KeyCombo) {
     if combo.has_command() {
         modifiers.push(VK_CONTROL);
     }
+    if combo.has_super() {
+        modifiers.push(VK_LWIN);
+    }
     if combo.has_shift() {
         modifiers.push(VK_SHIFT);
     }

@@ -52,7 +52,10 @@ pub use succession::Identity;
 ///      [`RingObservation`]).
 /// v22: DPI scalar values use the validated [`Dpi`] type end to end.
 /// v23: SmartShift writes carry one typed [`SmartShiftStatus`] value.
-pub const PROTOCOL_VERSION: u32 = 23;
+/// v24: [`KeyCombo`](openlogi_core::binding::KeyCombo) gains the `Super`
+///      modifier bit (0x10) — wire-compatible with older payloads, but a new
+///      bit old readers reject.
+pub const PROTOCOL_VERSION: u32 = 24;
 
 /// Environment variable through which the agent hands a supervised helper the
 /// run token it will serve, so the helper knows which agent it belongs to
